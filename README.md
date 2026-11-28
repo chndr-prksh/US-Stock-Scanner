@@ -1,162 +1,152 @@
-US Stock Scanner 📊🇺🇸
+# US Stock Scanner: Python technical-indicator screener for NYSE and NASDAQ stocks, published to Google Sheets
 
-A Python-based US stock market scanner that computes technical indicators for thousands of US-listed stocks (NYSE, NASDAQ) and automatically publishes the results to Google Sheets for easy filtering, discovery, and analysis.
+A free Python stock scanner (a single Jupyter notebook) that downloads a year of daily prices for about 450 US-listed stocks, calculates technical indicators and candlestick patterns with TA-Lib, and writes one row per stock to a Google Sheet. You then screen, sort and filter in the spreadsheet.
 
-Built for traders, investors, and analysts who want a scalable, automated technical screening system with a simple spreadsheet-based interface.
+**Results spreadsheet:** [Stock scanner on Google Sheets](https://docs.google.com/spreadsheets/d/1gnMfp9wgAkY2t1i4peA6iwKY5zDOQmKKu6i_sr42xNY/edit#gid=2117517045)
 
-🚀 Key Features
-	•	📈 Scans thousands of US stocks (NYSE & NASDAQ)
-	•	🧮 Calculates a comprehensive set of technical indicators
-	•	☁️ Pushes live results to Google Sheets
-	•	🔍 Easy scanning using filters, sorting & conditional formatting
-	•	⚡ Fully automated Python pipeline
-	•	🧩 Modular & extensible indicator framework
+> **Disclaimer:** This project is for educational and research purposes only and does not constitute financial advice. Trading involves risk.
 
+## Contents
 
-📉 Technical Indicators Covered
+- [What it does](#what-it-does)
+- [Indicators and output columns](#indicators-and-output-columns)
+- [How it works](#how-it-works)
+- [Requirements](#requirements)
+- [Setup](#setup)
+- [Running the scanner](#running-the-scanner)
+- [Using Google Sheets as the scanner UI](#using-google-sheets-as-the-scanner-ui)
+- [Repository contents](#repository-contents)
+- [Known limitations](#known-limitations)
+- [Roadmap](#roadmap)
+- [Contributing](#contributing)
+- [License](#license)
 
-The scanner supports a broad range of indicators, including:
+## What it does
 
-Trend Indicators
-	•	SMA (Simple Moving Average)
-	•	EMA (Exponential Moving Average)
-	•	MACD
-	•	ADX
+- **Scans a US stock universe** of about 450 large NYSE and NASDAQ names (Apple, Amazon, Microsoft, Alphabet and so on), listed in [`us_stocks.xlsx`](us_stocks.xlsx). Edit that file to scan your own list.
+- **Pulls 52 weeks of daily adjusted OHLCV data** per stock from the [Tiingo](https://www.tiingo.com/) API.
+- **Calculates momentum, trend and volatility indicators** (RSI, MACD, ADX, +DI/−DI, CCI, Williams %R, Bollinger Bands) with TA-Lib.
+- **Detects candlestick patterns** on the latest bar using TA-Lib's pattern-recognition functions, picking the best-ranked pattern when several match.
+- **Adds screening fields** such as moving averages, 52-week highs and lows, recent highs and lows, average volume and a simple uptrend/downtrend label.
+- **Publishes everything to Google Sheets** through the Sheets API (service account) and stamps the update time, so the sheet works as a shareable scanner dashboard.
+- **Sends Telegram notifications** when a scan starts, when a stock fails, and when the scan finishes.
+- Also saves a local copy of the results as `us_stocks_data.xlsx`.
 
-Momentum Indicators
-	•	RSI
-	•	Stochastic Oscillator
-	•	Rate of Change (ROC)
+## Indicators and output columns
 
-Volatility Indicators
-	•	Bollinger Bands
-	•	Average True Range (ATR)
+Each stock becomes one row with the latest trading day's values plus these fields:
 
-Volume Indicators
-	•	Volume SMA / EMA
-	•	On-Balance Volume (OBV)
+| Group | Columns |
+| --- | --- |
+| Price | Open, High, Low, Close, Prev Close, previous 1–3 day opens and 2–3 day closes |
+| Moving averages | 5, 20, 50 and 200-day average close, plus the previous day's 20, 50 and 200-day averages (for crossovers) |
+| Highs and lows | 52-week high/low price, previous 52-week high/low, 5/20/120-day max close, 10/50-day max high and min low, previous 1–8 day highs and lows |
+| Range | 100-day average daily range (high − low) |
+| Volume | Volume, previous volume, 5/10/20-day average volume, 52-week high/low volume |
+| Momentum | RSI (14), CCI (14), Williams %R (14), MACD (12, 26, 9) |
+| Trend | ADX (14), Plus DI, Minus DI, Trend (`uptrend` / `downtrend` / blank) |
+| Volatility | Upper, middle and lower Bollinger Bands (T3 moving average) |
+| Pattern | Candlestick pattern on the latest bar, e.g. `CDLENGULFING_Bull` |
 
-(Indicators are modular and can be customized per strategy.)
+The **Trend** label is `uptrend` when the 14-day smoothed positive directional movement stayed above the negative one on every one of the last 20 days, `downtrend` for the reverse, and blank otherwise.
 
-⸻
+## How it works
 
-🧠 How the Scanner Works
-	1.	Pulls historical OHLCV data for US stocks
-	2.	Cleans and normalizes the data using Pandas
-	3.	Computes technical indicators via Python TA libraries
-	4.	Aggregates results into a structured table
-	5.	Pushes the output to Google Sheets using the Sheets API
-	6.	Google Sheets acts as a live technical scanner dashboard
+1. Loads the NYSE holiday list ([`nyse_holidays.csv`](nyse_holidays.csv)) and the stock universe ([`us_stocks.xlsx`](us_stocks.xlsx)).
+2. For each symbol, downloads one year of daily adjusted prices from Tiingo.
+3. Calculates the indicators, rolling statistics and candlestick pattern with Pandas, NumPy and TA-Lib, keeping only the latest row.
+4. Merges the results with company names and writes the table to the `US_Stocks` tab of a Google Sheet, with the update timestamp in cell `BQ1`.
+5. Posts progress and errors to a Telegram chat.
 
-⸻
+## Requirements
 
-📊 Google Sheets as the UI Layer
+- Python 3 with Jupyter
+- [TA-Lib](https://ta-lib.org/) C library and its Python wrapper (`TA-Lib`)
+- Python packages: `pandas` (below 2.0, because the notebook uses `DataFrame.append`), `numpy`, `openpyxl`, `tiingo`, `gspread`, `oauth2client`, `google-api-python-client`, `requests`, `tqdm`
+- A `candle_rankings.py` module that defines a `candle_rankings` dictionary mapping pattern names (such as `CDLENGULFING_Bull`) to a rank. **The notebook imports it but it is not included in this repo**, so you need to add your own.
+- A free [Tiingo](https://www.tiingo.com/) API key
+- A Google Cloud service account with the Google Sheets API enabled
+- Optional: a Telegram bot token and chat ID for notifications
 
-Google Sheets is used as the front-end for:
-	•	Filtering stocks by RSI, trend, volatility, etc.
-	•	Sorting by indicator values or signal strength
-	•	Creating custom watchlists
-	•	Applying conditional formatting
-	•	Sharing scans with collaborators
+There is no `requirements.txt` yet. A starting point:
 
-This approach keeps the system powerful yet accessible to non-technical users.
+```bash
+pip install "pandas<2" numpy openpyxl tiingo gspread oauth2client google-api-python-client requests tqdm jupyter TA-Lib
+```
 
-⸻
+Install the TA-Lib C library first, for example with `brew install ta-lib` on macOS.
 
-🛠️ Tech Stack
-	•	Python 3.x
-	•	Pandas / NumPy
-	•	Technical Analysis libraries (TA-Lib / pandas-ta)
-	•	Google Sheets API
-	•	Google Cloud Service Account
+## Setup
 
-⸻
+1. Clone the repository:
 
-📂 Project Structure
+   ```bash
+   git clone https://github.com/chndr-prksh/US-Stock-Scanner.git
+   cd US-Stock-Scanner
+   ```
 
-├── data/
-│   └── historical_prices/
-├── indicators/
-│   ├── trend.py
-│   ├── momentum.py
-│   └── volatility.py
-├── sheets/
-│   └── sheets_client.py
-├── scanner.py
-├── universe.py
-├── config.py
-├── requirements.txt
-└── README.md
+2. Install the requirements above and add your `candle_rankings.py` next to the notebook.
+3. Set up Google Sheets access:
+   - Create a Google Cloud project and enable the Google Sheets API.
+   - Create a service account and download its JSON key into the project folder.
+   - Create a Google Sheet with a tab named `US_Stocks` and share it with the service account's email address.
+4. Open `Stock_Scanner_Notebook_US-Main.ipynb` and replace the values hard-coded in it with your own:
+   - `config['api_key']`: your Tiingo API key
+   - the service-account JSON file name passed to `ServiceAccountCredentials.from_json_keyfile_name`
+   - `spreadsheet_id`: the ID of your Google Sheet
+   - `token` and `chat_id` in the Telegram calls, or remove those cells if you don't want notifications
 
+Keep your own keys out of Git, for example in environment variables or a git-ignored file.
 
-⸻
+## Running the scanner
 
-⚙️ Setup Instructions
+```bash
+jupyter notebook Stock_Scanner_Notebook_US-Main.ipynb
+```
 
-1️⃣ Clone the Repository
+Run all cells. A progress bar shows each stock being scanned. When it finishes, the `US_Stocks` tab of your Google Sheet holds the latest indicators for every stock and `us_stocks_data.xlsx` is written locally.
 
-git clone https://github.com/yourusername/us-stock-scanner.git
-cd us-stock-scanner
+## Using Google Sheets as the scanner UI
 
-2️⃣ Install Dependencies
+The sheet is the front end:
 
-pip install -r requirements.txt
+- Filter stocks by RSI, trend, distance from the 52-week high, volume spikes and more
+- Sort by any indicator
+- Build watchlists and apply conditional formatting
+- Share scans with collaborators who don't use Python
 
-3️⃣ Configure Google Sheets API
-	•	Create a Google Cloud project
-	•	Enable Google Sheets API
-	•	Create a Service Account
-	•	Download the credentials JSON file
-	•	Share your Google Sheet with the service account email
+## Repository contents
 
-Update config.py with:
-	•	Google Sheet ID
-	•	Credentials file path
+| File | What it is |
+| --- | --- |
+| `Stock_Scanner_Notebook_US-Main.ipynb` | The scanner: data download, indicators, Google Sheets upload, Telegram alerts |
+| `us_stocks.xlsx` | Stock universe (`Symbol`, `Stock` name), about 450 rows |
+| `nyse_holidays.csv` | NYSE market holidays used when working out the previous trading day |
+| `Stock_Scanner_Notebook_US.zip` | An archived earlier copy of the notebook and data files |
 
-⸻
+## Known limitations
 
-▶️ Running the Scanner
+- The stock universe and holiday list date from 2020 (for example, Meta is still listed as `FB`), so some symbols may fail or need updating.
+- The notebook depends on older library versions (`pandas` below 2.0, `oauth2client`).
+- `candle_rankings.py` is not in the repo.
+- There is no scheduler; you run the notebook yourself.
 
-python scanner.py
+## Roadmap
 
-After execution, the Google Sheet will contain up-to-date technical indicators for all scanned US stocks.
+- Scheduled scans (cron / Airflow)
+- Buy / sell / hold signal generation
+- Alerts via email, Slack or Telegram
+- Strategy-based scanners
+- Optional web dashboard
 
-⸻
-
-📌 Use Cases
-	•	Daily US market scanning
-	•	Momentum & breakout discovery
-	•	Swing & positional trading
-	•	Portfolio screening
-	•	Strategy research & validation
-
-⸻
-
-🔮 Planned Enhancements
-	•	⏰ Scheduled scans (cron / Airflow)
-	•	🟢 Buy / Sell / Hold signal generation
-	•	📬 Alerts via Email, Slack, or Telegram
-	•	📊 Strategy-based scanners
-	•	🌐 Optional web dashboard
-
-⸻
-
-⚠️ Disclaimer
-
-This project is for educational and research purposes only and does not constitute financial advice. Trading involves risk.
-
-⸻
-
-⭐ Contributing
+## Contributing
 
 Contributions and feature requests are welcome. Please open an issue or submit a pull request.
 
-⸻
+## License
 
-📄 License
+MIT License. (A `LICENSE` file has not been added to the repository yet.)
 
-MIT License..
+---
 
-⸻
-
-If this project helps you, consider giving it a ⭐ on GitHub..
+If this project helps you, consider giving it a star on GitHub.
