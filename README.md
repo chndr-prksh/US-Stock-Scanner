@@ -40,7 +40,7 @@ Each stock becomes one row with the latest trading day's values plus these field
 | --- | --- |
 | Price | Open, High, Low, Close, Prev Close, previous 1–3 day opens and 2–3 day closes |
 | Moving averages | 5, 20, 50 and 200-day average close, plus the previous day's 20, 50 and 200-day averages (for crossovers) |
-| Highs and lows | 52-week high/low price, previous 52-week high/low, 5/20/120-day max close, 10/50-day max high and min low, previous 1–8 day highs and lows |
+| Highs and lows | 52-week high/low price, previous 52-week high/low, 20/120-day max close (the `5_D_Max_Close` column actually holds a 5-day average), 10/50-day max high and min low, previous 1–8 day highs and lows |
 | Range | 100-day average daily range (high − low) |
 | Volume | Volume, previous volume, 5/10/20-day average volume, 52-week high/low volume |
 | Momentum | RSI (14), CCI (14), Williams %R (14), MACD (12, 26, 9) |
@@ -53,14 +53,14 @@ The **Trend** label is `uptrend` when the 14-day smoothed positive directional m
 ## How it works
 
 1. Loads the NYSE holiday list ([`nyse_holidays.csv`](nyse_holidays.csv)) and the stock universe ([`us_stocks.xlsx`](us_stocks.xlsx)).
-2. For each symbol, downloads one year of daily adjusted prices from Tiingo.
+2. For each symbol, downloads daily adjusted prices from Tiingo, from 52 weeks before the previous weekday up to today.
 3. Calculates the indicators, rolling statistics and candlestick pattern with Pandas, NumPy and TA-Lib, keeping only the latest row.
 4. Merges the results with company names and writes the table to the `US_Stocks` tab of a Google Sheet, with the update timestamp in cell `BQ1`.
 5. Posts progress and errors to a Telegram chat.
 
 ## Requirements
 
-- Python 3 with Jupyter
+- Python 3 with Jupyter (the notebook was last saved with Python 3.6)
 - [TA-Lib](https://ta-lib.org/) C library and its Python wrapper (`TA-Lib`)
 - Python packages: `pandas` (below 2.0, because the notebook uses `DataFrame.append`), `numpy`, `openpyxl`, `tiingo`, `gspread`, `oauth2client`, `google-api-python-client`, `requests`, `tqdm`
 - A `candle_rankings.py` module that defines a `candle_rankings` dictionary mapping pattern names (such as `CDLENGULFING_Bull`) to a rank. **The notebook imports it but it is not included in this repo**, so you need to add your own.
@@ -127,6 +127,10 @@ The sheet is the front end:
 ## Known limitations
 
 - The stock universe and holiday list date from 2020 (for example, Meta is still listed as `FB`), so some symbols may fail or need updating.
+- In `get_stock_data`, the `high` input passed to TA-Lib is the closing price, so Plus DI, Minus DI, ADX, CCI and Williams %R are calculated from close/low/close rather than high/low/close. The `Trend` label and the high/low columns use the real highs.
+- `prev_weekday` only steps back over weekends; because of how its condition is written, holidays in `nyse_holidays.csv` are not actually skipped.
+- The RSI zone label (`Overbought` / `Bullish` / `Bearish` / `Oversold`) is calculated but not included in the published columns.
+- A stock that fails (for example, an unknown symbol) is skipped and reported to Telegram; the scan carries on.
 - The notebook depends on older library versions (`pandas` below 2.0, `oauth2client`).
 - `candle_rankings.py` is not in the repo.
 - There is no scheduler; you run the notebook yourself.
